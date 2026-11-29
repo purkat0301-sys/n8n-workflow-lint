@@ -24,4 +24,4 @@ jobs:
       - name: examples behave as documented
         run: |
           n8n-workflow-lint examples/clean-lead-intake.json
-          ! n8n-workflow-lint examples/broken-order-sync.json
+          if n8n-workflow-lint examples/broken-order-sync.json; then echo 'expected a failure'; exit 1; fi
