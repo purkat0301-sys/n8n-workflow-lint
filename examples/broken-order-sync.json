@@ -1,0 +1,145 @@
+{
+  "name": "Order sync",
+  "nodes": [
+    {
+      "id": "incoming-order",
+      "name": "Incoming order",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "path": "orders",
+        "httpMethod": "POST"
+      }
+    },
+    {
+      "id": "fetch-customer",
+      "name": "Fetch customer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "url": "https://crm.example.com/api/customers",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer demo8f3a9c1d22b7e4d5f60"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "build-payload",
+      "name": "Build payload",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "functionCode": "return items;"
+      }
+    },
+    {
+      "id": "send-to-erp",
+      "name": "Send to ERP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://erp.example.com/orders",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "customer",
+              "value": "={{ $('Customer lookup').item.json.id }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "old-branch",
+      "name": "Old branch",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        720,
+        200
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Incoming order": {
+      "main": [
+        [
+          {
+            "node": "Fetch customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch customer": {
+      "main": [
+        [
+          {
+            "node": "Build payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build payload": {
+      "main": [
+        [
+          {
+            "node": "Send to ERP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to ERP": {
+      "main": [
+        [
+          {
+            "node": "Archive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {},
+  "pinData": {
+    "Incoming order": [
+      {
+        "json": {
+          "email": "maria.lopez@northwind-shop.es",
+          "total": 120
+        }
+      }
+    ]
+  }
+}
