@@ -51,7 +51,8 @@ It accepts a workflow export, a list of workflows (as `n8n export:workflow` writ
 | `deprecated-node`, `unknown-core-node`, `unknown-node-version` | warning | Node types and versions compared with a snapshot of n8n 2.49.8 |
 | `insecure-url` | warning | HTTP Request to plain `http://` (not localhost) |
 | `pindata-sensitive` | warning | Pinned test data that contains email addresses or token-like secrets |
-| `legacy-node`, `pindata-present`, `no-error-handling` | info | Shown with `--level info` |
+| `missing-credential` | warning | A node that n8n 2.49.8 says always needs a credential (or needs one for the authentication setting it has) has no credential at all. With `--template` it is info, because shared templates drop credentials on purpose |
+| `legacy-node`, `pindata-present`, `no-error-handling`, `unused-ignore` | info | Shown with `--level info` |
 
 Literals that are expressions (`={{ ... }}`), placeholders (`<YOUR_KEY>`, `changeme`), templates or `CONSTANT_LIKE_NAMES` are not reported as secrets.
 
@@ -62,7 +63,17 @@ Literals that are expressions (`={{ ... }}`), placeholders (`<YOUR_KEY>`, `chang
 - run: n8n-workflow-lint workflows/ --format github
 ```
 
-Options: `--strict`, `--level error|warning|info`, `--ignore rule,rule`, `--format text|json|github`. Exit codes: `0` clean, `1` errors (or warnings with `--strict`), `2` unreadable input or nothing to check.
+## Silence one node
+
+Write a line in the node's **Notes** (node settings in n8n), and only that node's finding is skipped; the rest of the workflow is still checked:
+
+```text
+n8n-lint-ignore: webhook-no-auth
+```
+
+List several codes with commas; a bare `n8n-lint-ignore` skips every rule for that node. An ignore that matches nothing (for example a typo) is reported as `unused-ignore` (info).
+
+Options: `--strict`, `--level error|warning|info`, `--ignore rule,rule`, `--template`, `--format text|json|github`. Exit codes: `0` clean, `1` errors (or warnings with `--strict`), `2` unreadable input or nothing to check.
 
 ## What was measured
 
@@ -70,11 +81,11 @@ Options: `--strict`, `--level error|warning|info`, `--ignore rule,rule`, `--form
 
 - Findings per rule are listed there as **counts**, with no claim about how many are wrong. Running it on that archive exposed three groups of false alarms, now fixed and tested.
 - 2,000 sampled workflows were broken in seven mechanical ways (renamed node, deleted node, missing reference, planted token, ...) and the expected rule fired every time; harmless look-alikes caused 0 false alarms in 4 control sets. This checks the code on real file shapes. It is not a precision or recall estimate for real mistakes.
-- 53 unit tests, on Python 3.10 to 3.13.
+- 65 unit tests, on Python 3.10 to 3.13.
 
 ## Limits
 
-- It reads files, not a running n8n. It cannot know about credentials stored in n8n, or what a node does at run time.
+- It reads files, not a running n8n. `missing-credential` only sees whether a node references a credential, not whether that credential exists or works; it skips nodes whose credential choice depends on settings it cannot read (expressions, complex conditions) and nodes that have some other credential.
 - Node data is a snapshot of n8n 2.49.8 (`scripts/gen_node_data.py` regenerates it). Community nodes are left alone; very new core nodes may show as `unknown-core-node`.
 - Secret detection is pattern based. It will miss secrets with no recognizable shape and may flag a harmless value; `--ignore hardcoded-secret` and an issue report are the escape hatches.
 - Expression checks find the common `$('Name')` forms, not names built dynamically.
