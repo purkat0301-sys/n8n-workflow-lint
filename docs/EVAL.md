@@ -20,6 +20,11 @@ are used for measurement only: they are not in this repository, nothing from the
 | `unknown-core-node` | warning | 83 | 48 |
 | `unknown-node-version` | warning | 65 | 22 |
 | `no-trigger` | warning | 59 | 59 |
+| `missing-credential` (added 2026-11-30) | warning | 20,372 | 3,521 |
+
+`missing-credential` was counted on 2026-11-30 on the same local copy. Community templates are usually shared with credentials removed,
+so most of these findings are expected for this archive; that is why `--template` turns the rule into info. The count says how often the
+rule fires on template-style files, not how many are mistakes.
 
 These are counts of what the rules report, not a measured precision. Nobody labelled the findings as right or wrong.
 Running the first version on this archive did expose false alarms that are now fixed and covered by tests:

@@ -48,7 +48,10 @@ def lookup(node_type: str) -> dict | None:
     if node_type.endswith("Tool"):
         base = nodes.get(node_type[:-4])
         if base and base.get("tool"):
-            return {"versions": base["versions"], "hidden": False}
+            out = {"versions": base["versions"], "hidden": False}
+            if base.get("creds"):
+                out["creds"] = base["creds"]
+            return out
     return None
 
 
@@ -116,7 +119,9 @@ _NODE_REF = [
 _NODE_DOT = re.compile(r"\$node\.([A-Za-z_][A-Za-z0-9_]*)\b")
 
 
-def check(wf: Workflow) -> list[Issue]:
+def check(wf: Workflow, template: bool = False) -> list[Issue]:
+    """template=True: the workflow is meant for sharing, where credentials are removed on purpose,
+    so missing-credential is reported as info instead of a warning."""
     issues: list[Issue] = []
     add = lambda level, code, msg, node=None: issues.append(Issue(level, code, msg, node))
     names = [n.get("name") for n in wf.nodes if isinstance(n.get("name"), str)]
@@ -172,6 +177,15 @@ def check(wf: Workflow) -> list[Issue]:
             elif info.get("hidden"):
                 add("info", "legacy-node", f"'{t}' is hidden from the node panel in n8n {data['n8n_version']} (kept for old workflows)", name)
 
+    # --- credentials the node needs but does not have
+    for n in wf.nodes:
+        name = n.get("name") if isinstance(n.get("name"), str) else None
+        if n.get("disabled") or not isinstance(n.get("type"), str):
+            continue
+        for cred in missing_credentials(n):
+            add("info" if template else "warning", "missing-credential",
+                f"needs a '{cred}' credential, but none is set on the node", name)
+
     # --- expressions that point at missing nodes
     for n in wf.nodes:
         name = n.get("name") if isinstance(n.get("name"), str) else None
@@ -214,7 +228,89 @@ def check(wf: Workflow) -> list[Issue]:
     external = [n for n in wf.nodes if n.get("type") == "n8n-nodes-base.httpRequest" or n.get("credentials")]
     if external and not wf.settings.get("errorWorkflow") and not has_error_trigger and not handles:
         add("info", "no-error-handling", f"{len(external)} node(s) call outside services, but no error workflow or per-node error handling is set")
+    issues = apply_node_ignores(wf, issues)
     return sorted(issues, key=lambda i: (LEVELS[i.level], i.code, i.node or ""))
+
+
+def required_credentials(node: dict) -> list[str]:
+    """Credential types n8n requires for this node with its current parameters (conservative: only
+    unconditional requirements and simple `parameter is one of [...]` conditions are evaluated)."""
+    info = lookup(node.get("type", ""))
+    ver = node.get("typeVersion")
+    if not info or not info.get("creds") or not isinstance(ver, (int, float)):
+        return []
+    params = node.get("parameters") if isinstance(node.get("parameters"), dict) else {}
+    for group in info["creds"]:
+        if ver not in group["versions"]:
+            continue
+        needed = []
+        for slot in group["required"]:
+            if len(slot) == 1:
+                needed.append(slot[0])
+                continue
+            cred, param, values = slot[0], slot[1], slot[2]
+            if param in params:
+                value = params[param]
+            elif len(slot) > 3:
+                value = slot[3]  # n8n leaves default values out of the export
+            else:
+                continue
+            if isinstance(value, str) and value.startswith("="):
+                continue  # set by an expression: unknown until run time
+            if value in values:
+                needed.append(cred)
+        return needed
+    return []
+
+
+def missing_credentials(node: dict) -> list[str]:
+    """Required credential types when the node has no credential at all. A node that has some other
+    credential is left alone: the authentication setting may differ from what the export shows."""
+    have = node.get("credentials")
+    if isinstance(have, dict) and have:
+        return []
+    return required_credentials(node)
+
+
+_IGNORE = re.compile(r"n8n-lint-ignore\b[ \t]*(?::[ \t]*([A-Za-z0-9_, \t-]*))?", re.I)
+
+
+def node_ignores(node: dict) -> set[str] | None:
+    """Rule codes ignored for this node by a line in its Notes, e.g. `n8n-lint-ignore: webhook-no-auth`.
+    A bare `n8n-lint-ignore` ignores every rule for the node ("*"). None if there is no such line."""
+    notes = node.get("notes")
+    if not isinstance(notes, str):
+        return None
+    codes: set[str] | None = None
+    for m in _IGNORE.finditer(notes):
+        codes = codes or set()
+        listed = {c.strip().lower() for c in (m.group(1) or "").split(",") if c.strip()}
+        codes |= listed or {"*"}
+    return codes
+
+
+def apply_node_ignores(wf: Workflow, issues: list[Issue]) -> list[Issue]:
+    """Drop issues a node's Notes ask to ignore; report ignore entries that matched nothing (info)."""
+    rules: dict[str, set[str]] = {}
+    for n in wf.nodes:
+        codes = node_ignores(n)
+        if codes is not None and isinstance(n.get("name"), str):
+            rules[n["name"]] = codes
+    if not rules:
+        return issues
+    used: dict[str, set[str]] = {name: set() for name in rules}
+    kept = []
+    for i in issues:
+        codes = rules.get(i.node or "")
+        if codes is not None and ("*" in codes or i.code in codes):
+            used[i.node].add("*" if "*" in codes else i.code)
+            continue
+        kept.append(i)
+    for name, codes in rules.items():
+        for code in sorted(codes - used[name]):
+            what = "a bare n8n-lint-ignore" if code == "*" else f"n8n-lint-ignore '{code}'"
+            kept.append(Issue("info", "unused-ignore", f"{what} in the node notes matched no finding; remove it or fix the rule code", name))
+    return kept
 
 
 def _scan_params(value: Any, path: str, found: set[tuple[str, str]], handled: set[str]) -> None:

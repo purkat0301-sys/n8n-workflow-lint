@@ -20,6 +20,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--strict", action="store_true", help="exit 1 on warnings too")
     p.add_argument("--level", choices=["error", "warning", "info"], default="warning", help="lowest level to show (default: warning)")
     p.add_argument("--ignore", default="", help="comma-separated rule codes to skip")
+    p.add_argument("--template", action="store_true",
+                   help="files are shareable templates (credentials removed on purpose): missing-credential becomes info")
     p.add_argument("--format", choices=["text", "json", "github"], default="text")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__} (node data from n8n {node_data()['n8n_version']})")
     return p
@@ -61,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
                 skipped += 1
             continue
         for wf in wfs:
-            results.append((str(f), wf.name, [i for i in check(wf) if i.code not in ignore]))
+            results.append((str(f), wf.name, [i for i in check(wf, args.template) if i.code not in ignore]))
     for e in errors:
         print(f"n8n-workflow-lint: {e}", file=sys.stderr)
     if errors and not results:
